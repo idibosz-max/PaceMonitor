@@ -1,0 +1,41 @@
+name: Pace API
+"on": [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: python -m compileall -q app.py test_app.py traffic.py
+      - name: Test
+        run: python -m unittest -v
+      - name: Package
+        run: |
+          export GRAFANA_PASSWORD="$(openssl rand -hex 24)"
+          docker compose build api
+      - name: Deploy to temporary runner and verify
+        run: |
+          export GRAFANA_PASSWORD="$(openssl rand -hex 24)"
+          trap 'docker compose down -v' EXIT
+          docker compose up -d --no-build --wait --wait-timeout 120
+          curl -fsS http://localhost:8000/health
+          curl -fsS 'http://localhost:8000/pace?km=5&minutes=25'
+          for i in {1..30}; do
+            if curl -fsSG http://localhost:9090/api/v1/query --data-urlencode 'query=up{job="pace"} == 1' | python -c 'import sys,json; assert json.load(sys.stdin)["data"]["result"]' &&
+               curl -fsS -u "admin:$GRAFANA_PASSWORD" http://localhost:3000/api/dashboards/uid/pace-demo > /dev/null; then
+              echo "Scrape successful and dashboard loaded"
+              exit 0
+            fi
+            sleep 3
+          done
+          docker compose logs --tail=30
+          exit 1

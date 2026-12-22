@@ -1,0 +1,31 @@
+services:
+  api:
+    build: .
+    environment:
+      DEMO_NAME: ${DEMO_NAME:-Local demo}
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health',timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in .env}
+    volumes:
+      - ./monitoring/source.yml:/etc/grafana/provisioning/datasources/pace.yml:ro
+      - ./monitoring/provider.yml:/etc/grafana/provisioning/dashboards/pace.yml:ro
+      - ./monitoring/dashboard.json:/var/lib/grafana/dashboards/pace.json:ro
